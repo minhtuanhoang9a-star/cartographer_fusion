@@ -1,23 +1,256 @@
 <?xml version="1.0"?>
-<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fusion_robot">
-  <link name="base_link"/>
-  <link name="lidar"/>
-  <link name="imu"/>
-  <link name="camera_optical_frame"/>
+<!--
+  Single source of truth for the static sensor tree published by
+  robot_state_publisher.
 
+  Frame conventions:
+    base_link          : robot body frame (REP-103: +X forward, +Y left, +Z up)
+    laser_frame        : 2D LiDAR frame
+    imu_link           : IMU frame
+    camera_link        : camera body frame (REP-103)
+    camera_optical_frame : OpenCV / ORB-SLAM3 optical frame
+                           (+Z forward, +X right, +Y down)
+
+  The fixed optical rotation is the standard REP-103 -> optical conversion:
+      rpy = -pi/2  0  -pi/2
+  Keep the camera_optical_frame name byte-for-byte identical to the
+  `camera_optical_frame` parameter passed to orbslam3_ros2_wrapper.
+
+  The <visual> blocks are what you see in RViz.  The <collision> and
+  <inertial> blocks are required by Gazebo/Ignition: a link without an
+  <inertial> is dropped by urdf2sdf, which makes the whole robot disappear
+  from the simulated world.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fusion_robot">
+
+  <!-- Mount poses. Edit these properties once; every joint below follows. -->
+  <xacro:property name="lidar_mount_xyz" value="0 0 0.35"/>
+  <xacro:property name="lidar_mount_rpy" value="0 0 0"/>
+  <xacro:property name="imu_mount_xyz" value="0 0 0.20"/>
+  <xacro:property name="imu_mount_rpy" value="0 0 0"/>
+  <xacro:property name="camera_mount_xyz" value="0.10 0 0.25"/>
+  <xacro:property name="camera_mount_rpy" value="0 0 0"/>
+  <xacro:property name="camera_optical_rpy" value="-1.5707963 0 -1.5707963"/>
+
+  <!-- Visual-only dimensions (meters). Replace with real sizes. -->
+  <xacro:property name="body_x" value="0.40"/>
+  <xacro:property name="body_y" value="0.30"/>
+  <xacro:property name="body_z" value="0.20"/>
+  <xacro:property name="body_visual_z" value="0.10"/>
+  <xacro:property name="mast_radius" value="0.015"/>
+  <xacro:property name="mast_length" value="0.15"/>
+  <xacro:property name="mast_visual_z" value="0.275"/>
+  <xacro:property name="lidar_radius" value="0.04"/>
+  <xacro:property name="lidar_length" value="0.04"/>
+  <xacro:property name="imu_x" value="0.04"/>
+  <xacro:property name="imu_y" value="0.04"/>
+  <xacro:property name="imu_z" value="0.01"/>
+  <xacro:property name="camera_x" value="0.04"/>
+  <xacro:property name="camera_y" value="0.10"/>
+  <xacro:property name="camera_z" value="0.05"/>
+
+  <xacro:property name="body_size" value="${body_x} ${body_y} ${body_z}"/>
+  <xacro:property name="imu_size" value="${imu_x} ${imu_y} ${imu_z}"/>
+  <xacro:property name="camera_size" value="${camera_x} ${camera_y} ${camera_z}"/>
+
+  <!-- Masses (kg). Only used by Gazebo; RViz ignores them. -->
+  <xacro:property name="body_mass" value="5.0"/>
+  <xacro:property name="lidar_mass" value="0.20"/>
+  <xacro:property name="imu_mass" value="0.02"/>
+  <xacro:property name="camera_mass" value="0.10"/>
+
+  <!-- Inertia helpers. A box of size (x, y, z) and a cylinder along Z. -->
+  <xacro:macro name="box_inertia" params="mass x y z">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass * (y*y + z*z) / 12.0}" ixy="0.0" ixz="0.0"
+               iyy="${mass * (x*x + z*z) / 12.0}" iyz="0.0"
+               izz="${mass * (x*x + y*y) / 12.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="cylinder_inertia" params="mass radius length">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass * (3.0*radius*radius + length*length) / 12.0}"
+               ixy="0.0" ixz="0.0"
+               iyy="${mass * (3.0*radius*radius + length*length) / 12.0}"
+               iyz="0.0"
+               izz="${mass * radius*radius / 2.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Set false if the sensor drivers already publish these legacy frame_ids. -->
+  <xacro:arg name="legacy_frame_aliases" default="true"/>
+
+  <!-- Materials (RViz). Gazebo derives its own diffuse colour from these. -->
+  <material name="body_grey">
+    <color rgba="0.55 0.57 0.60 1.0"/>
+  </material>
+  <material name="dark_grey">
+    <color rgba="0.20 0.20 0.22 1.0"/>
+  </material>
+  <material name="lidar_black">
+    <color rgba="0.05 0.05 0.05 1.0"/>
+  </material>
+  <material name="imu_green">
+    <color rgba="0.10 0.60 0.20 1.0"/>
+  </material>
+  <material name="camera_blue">
+    <color rgba="0.10 0.30 0.80 1.0"/>
+  </material>
+
+  <!-- Robot body -->
+  <link name="base_link">
+    <xacro:box_inertia mass="${body_mass}"
+                       x="${body_x}"
+                       y="${body_y}"
+                       z="${body_z}"/>
+    <visual name="body_visual">
+      <origin xyz="0 0 ${body_visual_z}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_size}"/>
+      </geometry>
+      <material name="body_grey"/>
+    </visual>
+    <collision name="body_collision">
+      <origin xyz="0 0 ${body_visual_z}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_size}"/>
+      </geometry>
+    </collision>
+    <!-- Sensor mast connecting body to the LiDAR (visual only) -->
+    <visual name="mast_visual">
+      <origin xyz="0 0 ${mast_visual_z}" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="${mast_radius}" length="${mast_length}"/>
+      </geometry>
+      <material name="dark_grey"/>
+    </visual>
+    <collision name="mast_collision">
+      <origin xyz="0 0 ${mast_visual_z}" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="${mast_radius}" length="${mast_length}"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- LiDAR -->
+  <link name="laser_frame">
+    <xacro:cylinder_inertia mass="${lidar_mass}"
+                            radius="${lidar_radius}"
+                            length="${lidar_length}"/>
+    <visual name="lidar_visual">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="${lidar_radius}" length="${lidar_length}"/>
+      </geometry>
+      <material name="lidar_black"/>
+    </visual>
+    <collision name="lidar_collision">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="${lidar_radius}" length="${lidar_length}"/>
+      </geometry>
+    </collision>
+  </link>
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="lidar"/>
-    <origin xyz="0 0 0.35" rpy="0 0 0"/>
+    <child link="laser_frame"/>
+    <origin xyz="${lidar_mount_xyz}" rpy="${lidar_mount_rpy}"/>
   </joint>
+  <!-- Keep the LiDAR as a real SDF link so a gazebo ray sensor can be
+       attached to it later. -->
+  <gazebo reference="lidar_joint">
+    <preserveFixedJoint>true</preserveFixedJoint>
+  </gazebo>
+
+  <!-- IMU -->
+  <link name="imu_link">
+    <xacro:box_inertia mass="${imu_mass}"
+                       x="${imu_x}"
+                       y="${imu_y}"
+                       z="${imu_z}"/>
+    <visual name="imu_visual">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${imu_size}"/>
+      </geometry>
+      <material name="imu_green"/>
+    </visual>
+    <collision name="imu_collision">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${imu_size}"/>
+      </geometry>
+    </collision>
+  </link>
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="imu"/>
-    <origin xyz="0 0 0.20" rpy="0 0 0"/>
+    <child link="imu_link"/>
+    <origin xyz="${imu_mount_xyz}" rpy="${imu_mount_rpy}"/>
   </joint>
-  <joint name="camera_joint" type="fixed">
+  <gazebo reference="imu_joint">
+    <preserveFixedJoint>true</preserveFixedJoint>
+  </gazebo>
+
+  <!-- Camera body -> optical frame. The camera_optical_frame must match the
+       frame_id used by /visual_constraints. -->
+  <link name="camera_link">
+    <xacro:box_inertia mass="${camera_mass}"
+                       x="${camera_x}"
+                       y="${camera_y}"
+                       z="${camera_z}"/>
+    <visual name="camera_visual">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${camera_size}"/>
+      </geometry>
+      <material name="camera_blue"/>
+    </visual>
+    <collision name="camera_collision">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${camera_size}"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="camera_mount_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="camera_optical_frame"/>
-    <origin xyz="0.10 0 0.25" rpy="-1.57079632679 0 -1.57079632679"/>
+    <child link="camera_link"/>
+    <origin xyz="${camera_mount_xyz}" rpy="${camera_mount_rpy}"/>
   </joint>
+  <gazebo reference="camera_mount_joint">
+    <preserveFixedJoint>true</preserveFixedJoint>
+  </gazebo>
+
+  <!-- Pure TF frame, no visual/collision. Robot_state_publisher still
+       publishes it; Gazebo does not need a massless link for it. -->
+  <link name="camera_optical_frame"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="${camera_optical_rpy}"/>
+  </joint>
+
+  <!-- Compatibility aliases for existing bags/drivers that use `lidar` and
+       `imu` as frame_ids. They are zero-offset children, so TF results are
+       identical to laser_frame / imu_link. Disable with
+       legacy_frame_aliases:=false when not needed. -->
+  <xacro:if value="$(arg legacy_frame_aliases)">
+    <link name="lidar"/>
+    <joint name="lidar_frame_alias_joint" type="fixed">
+      <parent link="laser_frame"/>
+      <child link="lidar"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="imu"/>
+    <joint name="imu_frame_alias_joint" type="fixed">
+      <parent link="imu_link"/>
+      <child link="imu"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
+
 </robot>
