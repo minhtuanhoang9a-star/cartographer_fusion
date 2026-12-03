@@ -20,26 +20,38 @@
   <inertial> blocks are required by Gazebo/Ignition: a link without an
   <inertial> is dropped by urdf2sdf, which makes the whole robot disappear
   from the simulated world.
+
+  base_link origin is on the ground plane.  The body is lifted by
+  `body_clearance` (= wheel radius) so the robot rests on its wheels.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fusion_robot">
 
-  <!-- Mount poses. Edit these properties once; every joint below follows. -->
-  <xacro:property name="lidar_mount_xyz" value="0 0 0.35"/>
+  <!-- ================================================================== -->
+  <!-- Wheels and ground clearance                                        -->
+  <!-- ================================================================== -->
+  <xacro:property name="wheel_radius" value="0.06"/>
+  <xacro:property name="wheel_width" value="0.03"/>
+  <xacro:property name="wheel_mass" value="0.15"/>
+  <xacro:property name="wheel_x" value="0.12"/>
+  <xacro:property name="body_clearance" value="${wheel_radius}"/>
+
+  <!-- Mount poses (relative to the body bottom, then lifted by clearance). -->
+  <xacro:property name="lidar_mount_xyz" value="0 0 ${0.35 + body_clearance}"/>
   <xacro:property name="lidar_mount_rpy" value="0 0 0"/>
-  <xacro:property name="imu_mount_xyz" value="0 0 0.20"/>
+  <xacro:property name="imu_mount_xyz" value="0 0 ${0.20 + body_clearance}"/>
   <xacro:property name="imu_mount_rpy" value="0 0 0"/>
-  <xacro:property name="camera_mount_xyz" value="0.10 0 0.25"/>
+  <xacro:property name="camera_mount_xyz" value="0.10 0 ${0.25 + body_clearance}"/>
   <xacro:property name="camera_mount_rpy" value="0 0 0"/>
   <xacro:property name="camera_optical_rpy" value="-1.5707963 0 -1.5707963"/>
 
-  <!-- Visual-only dimensions (meters). Replace with real sizes. -->
+  <!-- Body / sensor dimensions (meters). Replace with real sizes. -->
   <xacro:property name="body_x" value="0.40"/>
   <xacro:property name="body_y" value="0.30"/>
   <xacro:property name="body_z" value="0.20"/>
-  <xacro:property name="body_visual_z" value="0.10"/>
+  <xacro:property name="body_visual_z" value="${body_clearance + body_z / 2.0}"/>
   <xacro:property name="mast_radius" value="0.015"/>
   <xacro:property name="mast_length" value="0.15"/>
-  <xacro:property name="mast_visual_z" value="0.275"/>
+  <xacro:property name="mast_visual_z" value="${0.275 + body_clearance}"/>
   <xacro:property name="lidar_radius" value="0.04"/>
   <xacro:property name="lidar_length" value="0.04"/>
   <xacro:property name="imu_x" value="0.04"/>
@@ -49,15 +61,29 @@
   <xacro:property name="camera_y" value="0.10"/>
   <xacro:property name="camera_z" value="0.05"/>
 
+  <!-- Camera bracket: horizontal arm from the mast to the camera. -->
+  <xacro:property name="camera_bracket_x" value="0.10"/>
+  <xacro:property name="camera_bracket_y" value="0.03"/>
+  <xacro:property name="camera_bracket_z" value="0.03"/>
+  <xacro:property name="camera_bracket_center_x" value="0.04"/>
+  <xacro:property name="camera_bracket_center_z" value="${0.25 + body_clearance}"/>
+
+  <!-- Wheel placement: outside the body sides, touching them. -->
+  <xacro:property name="wheel_y" value="${body_y / 2.0 + wheel_width / 2.0}"/>
+  <xacro:property name="wheel_z" value="${wheel_radius}"/>
+
   <xacro:property name="body_size" value="${body_x} ${body_y} ${body_z}"/>
   <xacro:property name="imu_size" value="${imu_x} ${imu_y} ${imu_z}"/>
   <xacro:property name="camera_size" value="${camera_x} ${camera_y} ${camera_z}"/>
+  <xacro:property name="camera_bracket_size"
+                  value="${camera_bracket_x} ${camera_bracket_y} ${camera_bracket_z}"/>
 
   <!-- Masses (kg). Only used by Gazebo; RViz ignores them. -->
   <xacro:property name="body_mass" value="5.0"/>
   <xacro:property name="lidar_mass" value="0.20"/>
   <xacro:property name="imu_mass" value="0.02"/>
   <xacro:property name="camera_mass" value="0.10"/>
+  <xacro:property name="camera_bracket_mass" value="0.05"/>
 
   <!-- Inertia helpers. A box of size (x, y, z) and a cylinder along Z. -->
   <xacro:macro name="box_inertia" params="mass x y z">
@@ -80,6 +106,48 @@
     </inertial>
   </xacro:macro>
 
+  <!-- Wheel inertia: the cylinder axis is along Y (after the visual rotation),
+       so the "axial" moment is Iyy. -->
+  <xacro:macro name="wheel_inertia" params="mass radius length">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass * (3.0*radius*radius + length*length) / 12.0}"
+               ixy="0.0" ixz="0.0"
+               iyy="${mass * radius*radius / 2.0}"
+               iyz="0.0"
+               izz="${mass * (3.0*radius*radius + length*length) / 12.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- One wheel link + one continuous joint. -->
+  <xacro:macro name="wheel" params="name x y">
+    <link name="${name}">
+      <xacro:wheel_inertia mass="${wheel_mass}"
+                           radius="${wheel_radius}"
+                           length="${wheel_width}"/>
+      <visual name="${name}_visual">
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="wheel_black"/>
+      </visual>
+      <collision name="${name}_collision">
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="${x} ${y} ${wheel_z}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="10.0" velocity="20.0"/>
+    </joint>
+  </xacro:macro>
+
   <!-- Set false if the sensor drivers already publish these legacy frame_ids. -->
   <xacro:arg name="legacy_frame_aliases" default="true"/>
 
@@ -98,6 +166,9 @@
   </material>
   <material name="camera_blue">
     <color rgba="0.10 0.30 0.80 1.0"/>
+  </material>
+  <material name="wheel_black">
+    <color rgba="0.03 0.03 0.03 1.0"/>
   </material>
 
   <!-- Robot body -->
@@ -131,6 +202,22 @@
       <origin xyz="0 0 ${mast_visual_z}" rpy="0 0 0"/>
       <geometry>
         <cylinder radius="${mast_radius}" length="${mast_length}"/>
+      </geometry>
+    </collision>
+    <!-- Bracket that physically connects the mast to the camera -->
+    <visual name="camera_bracket_visual">
+      <origin xyz="${camera_bracket_center_x} 0 ${camera_bracket_center_z}"
+              rpy="0 0 0"/>
+      <geometry>
+        <box size="${camera_bracket_size}"/>
+      </geometry>
+      <material name="dark_grey"/>
+    </visual>
+    <collision name="camera_bracket_collision">
+      <origin xyz="${camera_bracket_center_x} 0 ${camera_bracket_center_z}"
+              rpy="0 0 0"/>
+      <geometry>
+        <box size="${camera_bracket_size}"/>
       </geometry>
     </collision>
   </link>
@@ -232,6 +319,12 @@
     <child link="camera_optical_frame"/>
     <origin xyz="0 0 0" rpy="${camera_optical_rpy}"/>
   </joint>
+
+  <!-- Four wheels -->
+  <xacro:wheel name="front_left_wheel"  x="${wheel_x}"  y="${wheel_y}"/>
+  <xacro:wheel name="front_right_wheel" x="${wheel_x}"  y="${-wheel_y}"/>
+  <xacro:wheel name="rear_left_wheel"   x="${-wheel_x}" y="${wheel_y}"/>
+  <xacro:wheel name="rear_right_wheel"  x="${-wheel_x}" y="${-wheel_y}"/>
 
   <!-- Compatibility aliases for existing bags/drivers that use `lidar` and
        `imu` as frame_ids. They are zero-offset children, so TF results are
