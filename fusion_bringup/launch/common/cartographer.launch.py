@@ -1,82 +1,84 @@
 """Start cartographer_node and cartographer_occupancy_grid_node.
 
-The ``mode`` argument selects which Lua profile is loaded.  All profiles are
-expected to live in the same directory as ``base_2d.lua`` so that Cartographer's
-``include "base_2d.lua"`` always resolves inside this package.
+The Lua entrypoint ``cartographer_2d_fusion.lua`` is always the file passed to
+``cartographer_node``.  The ``mode`` argument is forwarded to that entrypoint as
+the ``FUSION_MODE`` environment variable, and the Lua ``if/else`` chain selects
+the matching Layer-2 fragment (core_2d.lua is included exactly once).
 
-Supported modes:
-    baseline : baseline_lidar_only.lua (fallback: baseline_2d.lua)
-    dry_run  : dry_run_visual.lua
-    5a       : fusion_5a_direct.lua
-    5b       : fusion_5b_guided.lua
+Canonical modes:
+    lidar_only : LiDAR-only baseline (visual fusion disabled)
+    dry_run    : receive visual constraints but with zero weight (logging only)
+    sequential : visual sequential constraints, no loop closure
+    5a         : sequential + direct 4-way visual loop closure
+    5b         : sequential + visual-guided narrow LiDAR loop closure
 
-The aliases ``baseline_lidar_only``, ``dry_run_visual``, ``fusion_5a_direct``
-and ``fusion_5b_guided`` are accepted as well.
+Backward-compatible aliases such as ``baseline``, ``baseline_lidar_only``,
+``dry_run_visual``, ``fusion_5a_direct`` and ``fusion_5b_guided`` are accepted.
 """
 
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    OpaqueFunction,
+    SetEnvironmentVariable,
+)
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
-# Mode -> ordered list of candidate Lua files.  The first existing file wins;
-# this keeps compatibility with the older baseline_2d.lua name.
-_MODE_CANDIDATES = {
-    "baseline": ("baseline_lidar_only.lua", "baseline_2d.lua"),
-    "baseline_lidar_only": ("baseline_lidar_only.lua", "baseline_2d.lua"),
-    "dry_run": ("dry_run_visual.lua",),
-    "dry_run_visual": ("dry_run_visual.lua",),
-    "5a": ("fusion_5a_direct.lua",),
-    "fusion_5a_direct": ("fusion_5a_direct.lua",),
-    "5b": ("fusion_5b_guided.lua",),
-    "fusion_5b_guided": ("fusion_5b_guided.lua",),
+# The single Layer-3 entrypoint.  It includes core_2d.lua and then dispatches on
+# the FUSION_MODE environment variable.
+_ENTRYPOINT = "cartographer_2d_fusion.lua"
+
+# Requested launch mode -> canonical mode understood by cartographer_2d_fusion.lua.
+_MODE_ALIASES = {
+    "lidar_only": "lidar_only",
+    "baseline": "lidar_only",
+    "baseline_lidar_only": "lidar_only",
+    "dry_run": "dry_run",
+    "dry_run_visual": "dry_run",
+    "sequential": "sequential",
+    "fusion_sequential": "sequential",
+    "5a": "5a",
+    "fusion_5a_direct": "5a",
+    "loop_5a_direct": "5a",
+    "5b": "5b",
+    "fusion_5b_guided": "5b",
+    "loop_5b_guided": "5b",
 }
 
 
 def _launch_cartographer(context, *args, **kwargs):
-    mode = LaunchConfiguration("mode").perform(context).strip().lower()
-    if mode not in _MODE_CANDIDATES:
+    requested_mode = LaunchConfiguration("mode").perform(context).strip().lower()
+    if requested_mode not in _MODE_ALIASES:
         raise RuntimeError(
             "Unknown Cartographer mode '{}'. Valid values: {}.".format(
-                mode, ", ".join(sorted(_MODE_CANDIDATES))
+                requested_mode, ", ".join(sorted(_MODE_ALIASES))
             )
         )
+    mode = _MODE_ALIASES[requested_mode]
 
     configuration_directory = LaunchConfiguration(
         "configuration_directory"
     ).perform(context)
-    configuration_basename = LaunchConfiguration(
-        "configuration_basename"
-    ).perform(context).strip()
+    configuration_basename = (
+        LaunchConfiguration("configuration_basename").perform(context).strip()
+        or _ENTRYPOINT
+    )
 
-    if not configuration_basename:
-        candidates = _MODE_CANDIDATES[mode]
-        configuration_basename = next(
-            (
-                candidate
-                for candidate in candidates
-                if os.path.isfile(
-                    os.path.join(configuration_directory, candidate)
-                )
-            ),
-            candidates[0],
-        )
-        if not os.path.isfile(
-            os.path.join(configuration_directory, configuration_basename)
-        ):
-            raise RuntimeError(
-                "Cartographer profile '{}' for mode '{}' was not found in '{}'. "
-                "Available candidates: {}.".format(
-                    configuration_basename,
-                    mode,
-                    configuration_directory,
-                    ", ".join(candidates),
-                )
+    configuration_path = os.path.join(
+        configuration_directory, configuration_basename
+    )
+    if not os.path.isfile(configuration_path):
+        raise RuntimeError(
+            "Cartographer configuration '{}' was not found in '{}'.".format(
+                configuration_basename, configuration_directory
             )
+        )
 
     use_sim_time = ParameterValue(
         LaunchConfiguration("use_sim_time"), value_type=bool
@@ -107,6 +109,14 @@ def _launch_cartographer(context, *args, **kwargs):
         ],
     )
 
+    # Scope FUSION_MODE to the cartographer_node process only.
+    cartographer_scope = GroupAction(
+        actions=[
+            SetEnvironmentVariable("FUSION_MODE", mode),
+            cartographer_node,
+        ],
+    )
+
     occupancy_grid_node = Node(
         package="cartographer_ros",
         executable="cartographer_occupancy_grid_node",
@@ -127,7 +137,7 @@ def _launch_cartographer(context, *args, **kwargs):
 
     actions = [
         SetParameter(name="use_sim_time", value=LaunchConfiguration("use_sim_time")),
-        cartographer_node,
+        cartographer_scope,
         occupancy_grid_node,
     ]
 
@@ -155,8 +165,9 @@ def generate_launch_description():
             "mode",
             default_value="5b",
             description=(
-                "Cartographer profile: baseline, dry_run, 5a or 5b "
-                "(long Lua names are also accepted)."
+                "Cartographer profile: lidar_only (baseline), dry_run, "
+                "sequential, 5a or 5b. Legacy aliases (baseline, "
+                "fusion_5a_direct, fusion_5b_guided, ...) are also accepted."
             ),
         ),
         DeclareLaunchArgument(
@@ -179,8 +190,9 @@ def generate_launch_description():
             "configuration_basename",
             default_value="",
             description=(
-                "Optional explicit Lua file name. Empty means: select it from "
-                "the requested mode."
+                "Optional explicit Lua file name. Empty means use the single "
+                "entrypoint cartographer_2d_fusion.lua and select the branch "
+                "through the mode argument."
             ),
         ),
         DeclareLaunchArgument(

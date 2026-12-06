@@ -56,4 +56,9 @@ message ConstraintBuilderOptions {
       fast_correlative_scan_matcher_options_3d = 10;
   mapping.scan_matching.proto.CeresScanMatcherOptions3D
       ceres_scan_matcher_options_3d = 12;
+
+  // Start Modify: narrow search window used by the visual-guided 5B loop.
+  double visual_guided_linear_search_window = 15;
+  double visual_guided_angular_search_window = 16;
+  // End Modify
 }

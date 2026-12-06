@@ -56,6 +56,30 @@ proto::OptimizationProblemOptions CreateOptimizationProblemOptions(
   *options.mutable_ceres_solver_options() =
       common::CreateCeresSolverOptionsProto(
           parameter_dictionary->GetDictionary("ceres_solver_options").get());
+
+  // Start Modify: visual constraints (optional, keeps upstream configs valid).
+  if (parameter_dictionary->HasKey("use_visual_constraints")) {
+    options.set_use_visual_constraints(
+        parameter_dictionary->GetBool("use_visual_constraints"));
+  }
+  if (parameter_dictionary->HasKey("visual_sequential_translation_weight")) {
+    options.set_visual_sequential_translation_weight(
+        parameter_dictionary->GetDouble(
+            "visual_sequential_translation_weight"));
+  }
+  if (parameter_dictionary->HasKey("visual_sequential_rotation_weight")) {
+    options.set_visual_sequential_rotation_weight(
+        parameter_dictionary->GetDouble("visual_sequential_rotation_weight"));
+  }
+  if (parameter_dictionary->HasKey("visual_loop_translation_weight")) {
+    options.set_visual_loop_translation_weight(
+        parameter_dictionary->GetDouble("visual_loop_translation_weight"));
+  }
+  if (parameter_dictionary->HasKey("visual_loop_rotation_weight")) {
+    options.set_visual_loop_rotation_weight(
+        parameter_dictionary->GetDouble("visual_loop_rotation_weight"));
+  }
+  // End Modify
   return options;
 }
 

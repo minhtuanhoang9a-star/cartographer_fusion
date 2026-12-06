@@ -18,7 +18,7 @@ package cartographer.mapping.optimization.proto;
 
 import "cartographer/common/proto/ceres_solver_options.proto";
 
-// NEXT ID: 26
+// NEXT ID: 31
 message OptimizationProblemOptions {
   reserved 20 to 22; // For visual constraints.
   // Scaling parameter for Huber loss function.
@@ -70,4 +70,17 @@ message OptimizationProblemOptions {
   bool log_solver_summary = 5;
 
   common.proto.CeresSolverOptions ceres_solver_options = 7;
+
+  // Start Modify: visual constraints from ORB-SLAM3.
+  // Master switch for the visual fusion branch.
+  bool use_visual_constraints = 26;
+
+  // Weights for sequential (intra-trajectory) visual constraints.
+  double visual_sequential_translation_weight = 27;
+  double visual_sequential_rotation_weight = 28;
+
+  // Weights for loop-closure visual constraints.
+  double visual_loop_translation_weight = 29;
+  double visual_loop_rotation_weight = 30;
+  // End Modify
 }

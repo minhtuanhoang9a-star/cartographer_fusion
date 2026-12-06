@@ -45,7 +45,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "mode",
             default_value="5b",
-            description="Cartographer profile: baseline, dry_run, 5a or 5b.",
+            description=(
+                "Cartographer profile: lidar_only (baseline), dry_run, "
+                "sequential, 5a or 5b."
+            ),
         ),
         DeclareLaunchArgument(
             "use_sim_time",

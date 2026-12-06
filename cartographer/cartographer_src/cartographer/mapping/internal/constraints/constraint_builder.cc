@@ -55,6 +55,17 @@ proto::ConstraintBuilderOptions CreateConstraintBuilderOptions(
   *options.mutable_ceres_scan_matcher_options_3d() =
       scan_matching::CreateCeresScanMatcherOptions3D(
           parameter_dictionary->GetDictionary("ceres_scan_matcher_3d").get());
+
+  // Start Modify: narrow search window for the visual-guided 5B loop.
+  if (parameter_dictionary->HasKey("visual_guided_linear_search_window")) {
+    options.set_visual_guided_linear_search_window(
+        parameter_dictionary->GetDouble("visual_guided_linear_search_window"));
+  }
+  if (parameter_dictionary->HasKey("visual_guided_angular_search_window")) {
+    options.set_visual_guided_angular_search_window(
+        parameter_dictionary->GetDouble("visual_guided_angular_search_window"));
+  }
+  // End Modify
   return options;
 }
 

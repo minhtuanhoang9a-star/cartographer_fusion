@@ -65,4 +65,9 @@ message PoseGraphOptions {
   // Instantiates the 'OverlappingSubmapsTrimmer2d' which trims submaps from the
   // pose graph based on the area of overlap.
   OverlappingSubmapsTrimmerOptions2D overlapping_submaps_trimmer_2d = 11;
+
+  // Start Modify: visual loop-closure strategy selected by the Lua profile.
+  // Allowed values: "DISABLED", "DIRECT_4WAY_5A", "GUIDED_LIDAR_5B".
+  string visual_loop_closure_mode = 12;
+  // End Modify
 }
