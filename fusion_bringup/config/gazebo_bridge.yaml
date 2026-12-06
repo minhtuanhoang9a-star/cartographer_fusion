@@ -1,0 +1,67 @@
+# ros_gz_bridge configuration for the Gazebo sensor rig.
+#
+# Launch with:
+#   ros2 run ros_gz_bridge parameter_bridge \
+#       --ros-args -p config_file:=$(ros2 pkg prefix fusion_bringup)/share/fusion_bringup/config/gazebo_bridge.yaml
+#
+# Topic names must match the <topic> tags in urdf/robot_sensors.urdf.xacro and
+# the DiffDrive / JointStatePublisher plugins.
+#
+# NOTE: /tf is intentionally NOT bridged.  The Fortress DiffDrive plugin
+# hardcodes the scoped names `<model>/odom` -> `<model>/base_link` (the
+# odom_frame/base_frame tags are ignored in Fortress), so bridging it would
+# create `fusion_robot/odom -> fusion_robot/base_link` instead of the
+# `odom -> base_link` frame names used by the rest of the stack.  Cartographer
+# publishes its own `odom -> base_link` when provide_odom_frame is enabled.
+# /odom is still bridged for diagnostics and teleoperation.
+
+- ros_topic_name: "/clock"
+  gz_topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "ignition.msgs.Clock"
+  direction: GZ_TO_ROS
+
+# ---------------------------------------------------------------- sensors ---
+- ros_topic_name: "/scan"
+  gz_topic_name: "/scan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "ignition.msgs.LaserScan"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/imu"
+  gz_topic_name: "/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "ignition.msgs.IMU"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/camera/image_raw"
+  gz_topic_name: "/camera/image_raw"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "ignition.msgs.Image"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/camera/camera_info"
+  gz_topic_name: "/camera/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "ignition.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+
+# --------------------------------------------------------------- commands ---
+- ros_topic_name: "/cmd_vel"
+  gz_topic_name: "/cmd_vel"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  gz_type_name: "ignition.msgs.Twist"
+  direction: ROS_TO_GZ
+
+# ------------------------------------------------------------- simulation ---
+- ros_topic_name: "/odom"
+  gz_topic_name: "/odom"
+  ros_type_name: "nav_msgs/msg/Odometry"
+  gz_type_name: "ignition.msgs.Odometry"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/joint_states"
+  gz_topic_name: "/joint_states"
+  ros_type_name: "sensor_msgs/msg/JointState"
+  gz_type_name: "ignition.msgs.Model"
+  direction: GZ_TO_ROS

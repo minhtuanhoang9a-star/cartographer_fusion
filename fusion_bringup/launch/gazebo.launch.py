@@ -1,29 +1,32 @@
-"""Spawn the fusion sensor rig in Gazebo Sim (Ignition) for visualization.
+"""Spawn the fusion sensor rig in Gazebo Sim (Ignition Fortress).
 
 This launch file starts:
-  * Gazebo Sim with an empty world,
-  * robot_state_publisher (the URDF/xacro static sensor tree),
-  * a /clock bridge so ROS nodes can use simulated time,
+  * Gazebo Sim with the bundled ``worlds/fusion_sim.sdf`` world,
+  * robot_state_publisher (the URDF/xacro sensor tree),
+  * one ros_gz_bridge using ``config/gazebo_bridge.yaml`` (clock, /scan,
+    /imu, camera image + camera_info, /cmd_vel, /odom, /joint_states),
   * ros_gz_sim create to insert the robot model.
 
-The URDF contains visual, collision and inertial data, so the model is a real
-physics body in Gazebo (not just an RViz marker).  No simulated sensor plugin
-is attached yet: Gazebo only displays the geometry.  Cartographer still needs
-real /scan and /visual_constraints, or Gazebo sensor plugins added later.
+The URDF contains visual, collision, inertial data and Gazebo sensor tags, so
+the robot is a real physics body and publishes simulated sensor data.
 
 Examples:
-    # GUI, empty world
+    # GUI, bundled sensor world
     ros2 launch fusion_bringup gazebo.launch.py
 
     # Headless (server only), e.g. over SSH
-    ros2 launch fusion_bringup gazebo.launch.py gz_args:="-s -r empty.sdf"
+    ros2 launch fusion_bringup gazebo.launch.py gz_args:="-s -r"
 
     # Different spawn pose
     ros2 launch fusion_bringup gazebo.launch.py x:=1.0 y:=-0.5 z:=0.2
+
+    # Do not start the ROS <-> Gazebo bridge (Gazebo only)
+    ros2 launch fusion_bringup gazebo.launch.py bridge:=false
 """
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node, SetParameter
@@ -44,6 +47,8 @@ def _include(launch_file, launch_arguments):
 def generate_launch_description():
     use_sim_time = LaunchConfiguration("use_sim_time")
     robot_name = LaunchConfiguration("robot_name")
+    world = LaunchConfiguration("world")
+    bridge = LaunchConfiguration("bridge")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -62,12 +67,39 @@ def generate_launch_description():
             description="Also publish the legacy `lidar` and `imu` frames.",
         ),
         DeclareLaunchArgument(
+            "world",
+            default_value=PathJoinSubstitution(
+                [
+                    FindPackageShare("fusion_bringup"),
+                    "worlds",
+                    "fusion_sim.sdf",
+                ]
+            ),
+            description="Absolute path to the Gazebo world file.",
+        ),
+        DeclareLaunchArgument(
             "gz_args",
-            default_value="empty.sdf -r",
+            default_value=[world, " -r"],
             description=(
                 "Arguments passed to `ign gazebo`/`gz sim`. Add -s for "
                 "headless (server only)."
             ),
+        ),
+        DeclareLaunchArgument(
+            "bridge",
+            default_value="true",
+            description="Start the ros_gz_bridge with config/gazebo_bridge.yaml.",
+        ),
+        DeclareLaunchArgument(
+            "bridge_config",
+            default_value=PathJoinSubstitution(
+                [
+                    FindPackageShare("fusion_bringup"),
+                    "config",
+                    "gazebo_bridge.yaml",
+                ]
+            ),
+            description="ros_gz_bridge YAML configuration file.",
         ),
         DeclareLaunchArgument(
             "robot_name",
@@ -78,8 +110,11 @@ def generate_launch_description():
         DeclareLaunchArgument("y", default_value="0.0"),
         DeclareLaunchArgument(
             "z",
-            default_value="0.1",
-            description="Spawn height in metres (body bottom rests at z=0).",
+            default_value="0.02",
+            description=(
+                "Spawn height of base_link in metres.  At rest base_link is "
+                "on the ground plane (wheels touch at z=0)."
+            ),
         ),
     ]
 
@@ -104,12 +139,13 @@ def generate_launch_description():
         },
     )
 
-    clock_bridge = Node(
+    sim_bridge = Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
-        name="gz_clock_bridge",
+        name="gz_bridge",
         output="screen",
-        arguments=["/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock"],
+        parameters=[{"config_file": LaunchConfiguration("bridge_config")}],
+        condition=IfCondition(bridge),
     )
 
     spawn = Node(
@@ -136,7 +172,7 @@ def generate_launch_description():
             *declared_arguments,
             SetParameter(name="use_sim_time", value=use_sim_time),
             gazebo,
-            clock_bridge,
+            sim_bridge,
             robot_description,
             spawn,
         ]
