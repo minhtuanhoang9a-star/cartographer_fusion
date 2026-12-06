@@ -57,7 +57,8 @@ proto::OptimizationProblemOptions CreateOptimizationProblemOptions(
       common::CreateCeresSolverOptionsProto(
           parameter_dictionary->GetDictionary("ceres_solver_options").get());
 
-  // Start Modify: visual constraints (optional, keeps upstream configs valid).
+  // Start Modify
+  // Visual constraints (optional, keeps upstream configs valid).
   if (parameter_dictionary->HasKey("use_visual_constraints")) {
     options.set_use_visual_constraints(
         parameter_dictionary->GetBool("use_visual_constraints"));

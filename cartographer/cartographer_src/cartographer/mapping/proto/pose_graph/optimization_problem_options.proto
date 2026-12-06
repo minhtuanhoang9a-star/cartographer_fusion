@@ -71,7 +71,8 @@ message OptimizationProblemOptions {
 
   common.proto.CeresSolverOptions ceres_solver_options = 7;
 
-  // Start Modify: visual constraints from ORB-SLAM3.
+  // Start Modify
+  // Visual constraints from ORB-SLAM3.
   // Master switch for the visual fusion branch.
   bool use_visual_constraints = 26;
 

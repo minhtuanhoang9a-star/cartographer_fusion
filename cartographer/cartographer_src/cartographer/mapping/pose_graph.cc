@@ -112,7 +112,8 @@ proto::PoseGraphOptions CreatePoseGraphOptions(
           "global_constraint_search_after_n_seconds"));
   PopulateOverlappingSubmapsTrimmerOptions2D(&options, parameter_dictionary);
 
-  // Start Modify: visual loop-closure strategy (optional).
+  // Start Modify
+  // Visual loop-closure strategy (optional).
   if (parameter_dictionary->HasKey("visual_loop_closure_mode")) {
     options.set_visual_loop_closure_mode(
         parameter_dictionary->GetString("visual_loop_closure_mode"));

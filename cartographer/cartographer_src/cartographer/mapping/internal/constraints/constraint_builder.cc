@@ -56,7 +56,8 @@ proto::ConstraintBuilderOptions CreateConstraintBuilderOptions(
       scan_matching::CreateCeresScanMatcherOptions3D(
           parameter_dictionary->GetDictionary("ceres_scan_matcher_3d").get());
 
-  // Start Modify: narrow search window for the visual-guided 5B loop.
+  // Start Modify
+  // Narrow search window for the visual-guided 5B loop.
   if (parameter_dictionary->HasKey("visual_guided_linear_search_window")) {
     options.set_visual_guided_linear_search_window(
         parameter_dictionary->GetDouble("visual_guided_linear_search_window"));
