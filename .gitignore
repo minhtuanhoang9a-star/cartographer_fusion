@@ -24,6 +24,7 @@ venv/
 *~
 .DS_Store
 Thumbs.db
+AGENT.md
 
 # Local project notes
 /other/FOLDER_GUIDE.md
