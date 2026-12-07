@@ -57,6 +57,16 @@ PoseGraph2D::PoseGraph2D(
       optimization_problem_(std::move(optimization_problem)),
       constraint_builder_(options_.constraint_builder_options(), thread_pool),
       thread_pool_(thread_pool) {
+  // Start Modify
+  const std::string& visual_loop_closure_mode =
+      options_.visual_loop_closure_mode();
+  CHECK(visual_loop_closure_mode.empty() ||
+        visual_loop_closure_mode == "DISABLED" ||
+        visual_loop_closure_mode == "DIRECT_4WAY_5A" ||
+        visual_loop_closure_mode == "GUIDED_LIDAR_5B")
+      << "Unknown visual_loop_closure_mode: '" << visual_loop_closure_mode
+      << "'. Expected DISABLED, DIRECT_4WAY_5A or GUIDED_LIDAR_5B.";
+  // End Modify
   if (options.has_overlapping_submaps_trimmer_2d()) {
     const auto& trimmer_options = options.overlapping_submaps_trimmer_2d();
     AddTrimmer(absl::make_unique<OverlappingSubmapsTrimmer2D>(
@@ -257,6 +267,24 @@ void PoseGraph2D::AddLandmarkData(int trajectory_id,
     return WorkItem::Result::kDoNotRunOptimization;
   });
 }
+
+// Start Modify
+void PoseGraph2D::AddVisualConstraintData(
+    const int trajectory_id,
+    const sensor::VisualConstraintData& constraint_data) {
+  if (!options_.optimization_problem_options().use_visual_constraints()) {
+    return;
+  }
+  AddWorkItem([=]() LOCKS_EXCLUDED(mutex_) {
+    absl::MutexLock locker(&mutex_);
+    if (CanAddWorkItemModifying(trajectory_id)) {
+      optimization_problem_->AddVisualConstraintData(trajectory_id,
+                                                     constraint_data);
+    }
+    return WorkItem::Result::kDoNotRunOptimization;
+  });
+}
+// End Modify
 
 void PoseGraph2D::ComputeConstraint(const NodeId& node_id,
                                     const SubmapId& submap_id) {

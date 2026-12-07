@@ -18,9 +18,15 @@
 #define CARTOGRAPHER_MAPPING_INTERNAL_OPTIMIZATION_OPTIMIZATION_PROBLEM_2D_H_
 
 #include <array>
+// Start Modify
+#include <cstdint>
+// End Modify
 #include <deque>
 #include <map>
 #include <set>
+// Start Modify
+#include <tuple>
+// End Modify
 #include <vector>
 
 #include "Eigen/Core"
@@ -34,6 +40,9 @@
 #include "cartographer/sensor/imu_data.h"
 #include "cartographer/sensor/map_by_time.h"
 #include "cartographer/sensor/odometry_data.h"
+// Start Modify
+#include "cartographer/sensor/visual_constraint_data.h"
+// End Modify
 #include "cartographer/transform/timestamped_transform.h"
 
 namespace cartographer {
@@ -65,6 +74,13 @@ class OptimizationProblem2D
   void AddImuData(int trajectory_id, const sensor::ImuData& imu_data) override;
   void AddOdometryData(int trajectory_id,
                        const sensor::OdometryData& odometry_data) override;
+  // Start Modify
+  // Stores a visual constraint from ORB-SLAM3. Constraints whose bracketing
+  // trajectory nodes are not available yet stay queued until a later Solve().
+  void AddVisualConstraintData(
+      int trajectory_id,
+      const sensor::VisualConstraintData& visual_constraint_data);
+  // End Modify
   void AddTrajectoryNode(int trajectory_id,
                          const NodeSpec2D& node_data) override;
   void InsertTrajectoryNode(const NodeId& node_id,
@@ -116,6 +132,27 @@ class OptimizationProblem2D
     return trajectory_data_;
   }
 
+  // Start Modify
+  // Two trajectory nodes bracketing a timestamp and the interpolation factor
+  // used to reconstruct the pose at that timestamp.
+  struct NodeBracket {
+    NodeBracket() : first(-1, -1), second(-1, -1) {}
+    NodeBracket(const NodeId& first, const NodeId& second, const double alpha)
+        : first(first), second(second), alpha(alpha) {}
+
+    NodeId first;
+    NodeId second;
+    double alpha = 0.;
+  };
+
+  // Resolves 'time' to the two trajectory nodes bracketing it. Returns false
+  // when the bracket cannot be computed yet, e.g. because the node after
+  // 'time' has not been added to the trajectory.
+  static bool ResolveNodeBracket(const MapById<NodeId, NodeSpec2D>& node_data,
+                                 int trajectory_id, common::Time time,
+                                 NodeBracket* bracket);
+  // End Modify
+
  private:
   std::unique_ptr<transform::Rigid3d> InterpolateOdometry(
       int trajectory_id, common::Time time) const;
@@ -123,6 +160,29 @@ class OptimizationProblem2D
   std::unique_ptr<transform::Rigid3d> CalculateOdometryBetweenNodes(
       int trajectory_id, const NodeSpec2D& first_node_data,
       const NodeSpec2D& second_node_data) const;
+
+  // Start Modify
+  struct VisualConstraintKey {
+    int trajectory_id = 0;
+    uint64_t keyframe_id_i = 0;
+    uint64_t keyframe_id_j = 0;
+    sensor::VisualConstraintType type =
+        sensor::VisualConstraintType::kSequential;
+
+    bool operator<(const VisualConstraintKey& other) const {
+      return std::tie(trajectory_id, keyframe_id_i, keyframe_id_j, type) <
+             std::tie(other.trajectory_id, other.keyframe_id_i,
+                      other.keyframe_id_j, other.type);
+    }
+  };
+
+  // Drops constraints that can never be resolved anymore because their
+  // timestamps precede the oldest remaining node of the trajectory.
+  void PruneVisualConstraints(int trajectory_id);
+
+  std::map<VisualConstraintKey, sensor::VisualConstraintData>
+      visual_constraints_;
+  // End Modify
 
   optimization::proto::OptimizationProblemOptions options_;
   MapById<NodeId, NodeSpec2D> node_data_;

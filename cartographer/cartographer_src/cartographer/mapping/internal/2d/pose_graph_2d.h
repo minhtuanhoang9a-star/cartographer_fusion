@@ -95,6 +95,12 @@ class PoseGraph2D : public PoseGraph {
   void AddLandmarkData(int trajectory_id,
                        const sensor::LandmarkData& landmark_data) override
       LOCKS_EXCLUDED(mutex_);
+  // Start Modify
+  void AddVisualConstraintData(
+      int trajectory_id,
+      const sensor::VisualConstraintData& constraint_data) override
+      LOCKS_EXCLUDED(mutex_);
+  // End Modify
 
   void DeleteTrajectory(int trajectory_id) override;
   void FinishTrajectory(int trajectory_id) override;

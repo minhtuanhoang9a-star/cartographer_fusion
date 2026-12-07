@@ -17,6 +17,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+.vscode
 
 # Local logs and editor/OS files
 *.log

@@ -30,6 +30,9 @@
 #include "cartographer/mapping/internal/optimization/ceres_pose.h"
 #include "cartographer/mapping/internal/optimization/cost_functions/landmark_cost_function_2d.h"
 #include "cartographer/mapping/internal/optimization/cost_functions/spa_cost_function_2d.h"
+// Start Modify
+#include "cartographer/mapping/internal/optimization/cost_functions/visual_constraint_cost_function_2d.h"
+// End Modify
 #include "cartographer/sensor/odometry_data.h"
 #include "cartographer/transform/transform.h"
 #include "ceres/ceres.h"
@@ -192,6 +195,30 @@ void OptimizationProblem2D::AddOdometryData(
   odometry_data_.Append(trajectory_id, odometry_data);
 }
 
+// Start Modify
+void OptimizationProblem2D::AddVisualConstraintData(
+    const int trajectory_id,
+    const sensor::VisualConstraintData& visual_constraint_data) {
+  if (!std::isfinite(
+          visual_constraint_data.relative_pose_2d.translation().x()) ||
+      !std::isfinite(
+          visual_constraint_data.relative_pose_2d.translation().y()) ||
+      !std::isfinite(
+          visual_constraint_data.relative_pose_2d.rotation().angle())) {
+    LOG_EVERY_N(WARNING, 20) << "Dropped non-finite visual constraint.";
+    return;
+  }
+
+  const VisualConstraintKey key{trajectory_id,
+                                visual_constraint_data.keyframe_id_i,
+                                visual_constraint_data.keyframe_id_j,
+                                visual_constraint_data.type};
+  // Constraints with the same keyframe pair are deduplicated; the newest
+  // measurement wins.
+  visual_constraints_[key] = visual_constraint_data;
+}
+// End Modify
+
 void OptimizationProblem2D::AddFixedFramePoseData(
     const int trajectory_id,
     const sensor::FixedFramePoseData& fixed_frame_pose_data) {
@@ -223,6 +250,9 @@ void OptimizationProblem2D::TrimTrajectoryNode(const NodeId& node_id) {
   if (node_data_.SizeOfTrajectoryOrZero(node_id.trajectory_id) == 0) {
     trajectory_data_.erase(node_id.trajectory_id);
   }
+  // Start Modify
+  PruneVisualConstraints(node_id.trajectory_id);
+  // End Modify
 }
 
 void OptimizationProblem2D::AddSubmap(
@@ -304,6 +334,112 @@ void OptimizationProblem2D::Solve(
         C_submaps.at(constraint.submap_id).data(),
         C_nodes.at(constraint.node_id).data());
   }
+  // Start Modify
+  // Add visual constraints from ORB-SLAM3. Only sequential constraints create
+  // residual blocks for now; loop closures stay queued for the loop-closure
+  // phase.
+  int num_visual_applied = 0;
+  int num_visual_pending = 0;
+  int num_visual_dropped = 0;
+  int num_visual_skipped = 0;
+  if (options_.use_visual_constraints()) {
+    const double visual_translation_weight =
+        options_.visual_sequential_translation_weight();
+    const double visual_rotation_weight =
+        options_.visual_sequential_rotation_weight();
+
+    for (auto it = visual_constraints_.begin();
+         it != visual_constraints_.end();) {
+      const int trajectory_id = it->first.trajectory_id;
+      const sensor::VisualConstraintData& constraint = it->second;
+
+      if (node_data_.SizeOfTrajectoryOrZero(trajectory_id) == 0) {
+        ++num_visual_pending;
+        ++it;
+        continue;
+      }
+      const auto trajectory_begin =
+          node_data_.BeginOfTrajectory(trajectory_id);
+      if (constraint.stamp_i < trajectory_begin->data.time) {
+        // The trajectory has advanced past this constraint (e.g. its nodes
+        // were trimmed), so it can never be resolved again.
+        ++num_visual_dropped;
+        it = visual_constraints_.erase(it);
+        continue;
+      }
+      if (constraint.type == sensor::VisualConstraintType::kLoopClosure) {
+        ++num_visual_skipped;
+        ++it;
+        continue;
+      }
+      if (visual_translation_weight == 0. && visual_rotation_weight == 0.) {
+        // Dry-run: constraints are accepted but do not pull the trajectory.
+        ++num_visual_skipped;
+        ++it;
+        continue;
+      }
+
+      NodeBracket bracket_i;
+      NodeBracket bracket_j;
+      if (!ResolveNodeBracket(node_data_, trajectory_id, constraint.stamp_i,
+                              &bracket_i) ||
+          !ResolveNodeBracket(node_data_, trajectory_id, constraint.stamp_j,
+                              &bracket_j)) {
+        ++num_visual_pending;
+        ++it;
+        continue;
+      }
+
+      // Deduplicate the node ids because Ceres forbids a parameter block from
+      // appearing more than once in the same residual block.
+      std::vector<NodeId> distinct_node_ids;
+      const auto index_of = [&distinct_node_ids](const NodeId& node_id) {
+        for (int index = 0;
+             index < static_cast<int>(distinct_node_ids.size()); ++index) {
+          if (distinct_node_ids[index] == node_id) {
+            return index;
+          }
+        }
+        distinct_node_ids.push_back(node_id);
+        return static_cast<int>(distinct_node_ids.size()) - 1;
+      };
+      const VisualInterpolation interpolation_i{
+          index_of(bracket_i.first), index_of(bracket_i.second),
+          bracket_i.alpha};
+      const VisualInterpolation interpolation_j{
+          index_of(bracket_j.first), index_of(bracket_j.second),
+          bracket_j.alpha};
+
+      std::vector<double*> parameter_blocks;
+      parameter_blocks.reserve(distinct_node_ids.size());
+      for (const NodeId& node_id : distinct_node_ids) {
+        parameter_blocks.push_back(C_nodes.at(node_id).data());
+      }
+
+      problem.AddResidualBlock(
+          CreateVisualConstraintCostFunction2D(
+              constraint.relative_pose_2d, visual_translation_weight,
+              visual_rotation_weight,
+              static_cast<int>(parameter_blocks.size()), interpolation_i,
+              interpolation_j),
+          options_.huber_scale() > 0.
+              ? new ceres::HuberLoss(options_.huber_scale())
+              : nullptr,
+          parameter_blocks);
+      ++num_visual_applied;
+      ++it;
+    }
+
+    if (num_visual_applied > 0 || num_visual_pending > 0 ||
+        num_visual_dropped > 0) {
+      LOG_EVERY_N(INFO, 10)
+          << "Visual constraints: applied=" << num_visual_applied
+          << " pending=" << num_visual_pending
+          << " dropped=" << num_visual_dropped
+          << " skipped=" << num_visual_skipped;
+    }
+  }
+  // End Modify
   // Add cost functions for landmarks.
   AddLandmarkCostFunctions(landmark_nodes, node_data_, &C_nodes, &C_landmarks,
                            &problem, options_.huber_scale());
@@ -434,6 +570,79 @@ void OptimizationProblem2D::Solve(
     landmark_data_[C_landmark.first] = C_landmark.second.ToRigid();
   }
 }
+
+// Start Modify
+bool OptimizationProblem2D::ResolveNodeBracket(
+    const MapById<NodeId, NodeSpec2D>& node_data, const int trajectory_id,
+    const common::Time time, NodeBracket* bracket) {
+  CHECK(bracket != nullptr);
+  if (node_data.SizeOfTrajectoryOrZero(trajectory_id) == 0) {
+    return false;
+  }
+
+  const auto trajectory_begin = node_data.BeginOfTrajectory(trajectory_id);
+  const auto trajectory_end = node_data.EndOfTrajectory(trajectory_id);
+  const auto next = node_data.lower_bound(trajectory_id, time);
+  if (next == trajectory_end) {
+    // The node after 'time' has not been added yet.
+    return false;
+  }
+  if (next->data.time == time) {
+    const auto after_next = std::next(next);
+    if (after_next != trajectory_end) {
+      *bracket = NodeBracket{next->id, after_next->id, 0.};
+      return true;
+    }
+    if (next != trajectory_begin) {
+      *bracket = NodeBracket{std::prev(next)->id, next->id, 1.};
+      return true;
+    }
+    return false;
+  }
+  if (next == trajectory_begin) {
+    // 'time' precedes the first available node.
+    return false;
+  }
+
+  const auto previous = std::prev(next);
+  const double delta_seconds =
+      common::ToSeconds(next->data.time - previous->data.time);
+  if (delta_seconds <= 0.) {
+    return false;
+  }
+  const double alpha =
+      common::ToSeconds(time - previous->data.time) / delta_seconds;
+  *bracket = NodeBracket{previous->id, next->id, alpha};
+  return true;
+}
+
+void OptimizationProblem2D::PruneVisualConstraints(
+    const int trajectory_id) {
+  if (node_data_.SizeOfTrajectoryOrZero(trajectory_id) == 0) {
+    for (auto it = visual_constraints_.begin();
+         it != visual_constraints_.end();) {
+      if (it->first.trajectory_id == trajectory_id) {
+        it = visual_constraints_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    return;
+  }
+
+  const common::Time oldest_node_time =
+      node_data_.BeginOfTrajectory(trajectory_id)->data.time;
+  for (auto it = visual_constraints_.begin();
+       it != visual_constraints_.end();) {
+    if (it->first.trajectory_id == trajectory_id &&
+        it->second.stamp_i < oldest_node_time) {
+      it = visual_constraints_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+// End Modify
 
 std::unique_ptr<transform::Rigid3d> OptimizationProblem2D::InterpolateOdometry(
     const int trajectory_id, const common::Time time) const {
