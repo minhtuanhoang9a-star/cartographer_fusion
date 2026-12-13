@@ -512,6 +512,22 @@ void System::ResetActiveMap()
     mbResetActiveMap = true;
 }
 
+// Start Modify
+void System::SetVisualConstraintObserver(VisualConstraintObserver* pObserver)
+{
+    if(mpLocalMapper)
+        mpLocalMapper->SetVisualConstraintObserver(pObserver);
+    if(mpLoopCloser)
+        mpLoopCloser->SetVisualConstraintObserver(pObserver);
+}
+
+void System::SetLoopClosingDetectOnly(bool bEnable, int cooldownKeyFrames)
+{
+    if(mpLoopCloser)
+        mpLoopCloser->SetDetectOnly(bEnable, cooldownKeyFrames);
+}
+// End Modify
+
 void System::Shutdown()
 {
     {

@@ -22,6 +22,14 @@ MonoImuNode::MonoImuNode()
   // Đặt 0 khi phát lại ROS bag (không drop frame); đặt 2-5 khi chạy real-time trên robot
   max_img_queue_size_ = static_cast<size_t>(
       declare_parameter<int>("max_img_queue_size", 0));
+  // Start Modify
+  // Cartographer owns the fused graph: report loops without correcting the
+  // internal ORB-SLAM3 map.
+  const bool detect_only_loop_closing =
+      declare_parameter<bool>("detect_only_loop_closing", true);
+  const int cooldown_keyframes =
+      declare_parameter<int>("cooldown_keyframes", 15);
+  // End Modify
 
   if (vocab_path.empty() || settings_path.empty()) {
     RCLCPP_FATAL(get_logger(), "Missing required parameters: vocab_path or settings_path");
@@ -32,6 +40,9 @@ MonoImuNode::MonoImuNode()
       vocab_path, settings_path, ORB_SLAM3::System::IMU_MONOCULAR, enable_viewer);
   bridge_ = std::make_shared<ConstraintBridge>(this, constraint_topic, optical_frame);
   slam_->SetVisualConstraintObserver(bridge_.get());
+  // Start Modify
+  slam_->SetLoopClosingDetectOnly(detect_only_loop_closing, cooldown_keyframes);
+  // End Modify
 
   // Best-effort để khớp với phần lớn camera/IMU driver; subscriber reliable
   // sẽ không nhận được dữ liệu từ publisher best-effort.

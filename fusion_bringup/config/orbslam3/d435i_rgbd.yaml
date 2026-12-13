@@ -1,0 +1,71 @@
+%YAML:1.0
+
+# Start Modify
+# Intel RealSense D435i RGB-D profile for the M2DGR-style ground-robot bags
+# (Corridor01 / Dark03).  The bags carry:
+#   /camera/color/image_raw                 640x480 BGR8
+#   /camera/aligned_depth_to_color/...      640x480 16UC1, millimetres
+# The colour intrinsics below are the D435i 640x480 factory-typical values.
+# Replace them with a measured calibration if one is available.
+# End Modify
+
+File.version: "1.0"
+
+Camera.type: "PinHole"
+
+# Camera calibration and distortion parameters (OpenCV)
+Camera1.fx: 615.0
+Camera1.fy: 615.0
+Camera1.cx: 320.0
+Camera1.cy: 240.0
+
+# D435i colour stream is nearly rectilinear; keep the distortion small.
+Camera1.k1: 0.0
+Camera1.k2: 0.0
+Camera1.p1: 0.0
+Camera1.p2: 0.0
+Camera1.k3: 0.0
+
+Camera.width: 640
+Camera.height: 480
+
+# Camera frames per second
+Camera.fps: 30
+
+# Colour order of the images (0: BGR, 1: RGB).  orbslam3_ros2_wrapper's
+# rgbd_node always hands ORB-SLAM3 a BGR8 cv::Mat, so this must be 0.
+Camera.RGB: 0
+
+# Close/Far threshold.  Baseline times (unused by RGB-D tracking).
+Stereo.ThDepth: 40.0
+Stereo.b: 0.05
+
+# Depth map values factor.  The bag stores depth in millimetres, so a raw
+# value of 5000 becomes 5.0 m after ORB-SLAM3 divides by this factor.
+RGBD.DepthMapFactor: 1000.0
+
+#--------------------------------------------------------------------------------------------
+# ORB Parameters
+#--------------------------------------------------------------------------------------------
+
+ORBextractor.nFeatures: 1200
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+
+# Lower thresholds help the dimmer sequences (e.g. room_dark / Dark03).
+ORBextractor.iniThFAST: 10
+ORBextractor.minThFAST: 3
+
+#--------------------------------------------------------------------------------------------
+# Viewer Parameters
+#--------------------------------------------------------------------------------------------
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0

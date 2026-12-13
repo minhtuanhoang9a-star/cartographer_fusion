@@ -1,31 +1,37 @@
+// Start Modify
+/**
+ * Pure C++ port used by ORB-SLAM3 to export visual constraints to any
+ * consumer (e.g. the ROS 2 wrapper). It must not depend on ROS.
+ */
 #pragma once
 
 #include <cstdint>
-#include <Eigen/Core>
-#include <Eigen/Geometry>
 
-namespace orbslam3 {
+#include "sophus/se3.hpp"
 
-enum class VisualConstraintType : std::uint8_t {
-  kSequential = 0,
-  kLoopClosure = 1,
-};
+namespace ORB_SLAM3 {
 
+// Relative pose T_{Ki, Kj} = T_{Ki, W} * T_{W, Kj} expressed in the keyframe
+// i camera frame.
 struct RawVisualConstraint {
-  double stamp_i;
-  double stamp_j;
-  Eigen::Isometry3d relative_pose;
-  VisualConstraintType type;
-  std::uint32_t covisible_points;
-  std::uint32_t sim3_inliers;
-  std::uint64_t map_id;
+  double stamp_i = 0.;
+  double stamp_j = 0.;
+  std::uint64_t kf_id_i = 0;
+  std::uint64_t kf_id_j = 0;
+  std::uint64_t map_id = 0;
+  Sophus::SE3f T_ki_kj;
+  bool is_loop = false;
+  std::uint32_t covisible_points = 0;
+  std::uint32_t sim3_inliers = 0;
 };
 
+// Implementations are called directly from the LocalMapping / LoopClosing
+// threads, so they must only enqueue work and never block on heavy IO.
 class VisualConstraintObserver {
-public:
+ public:
   virtual ~VisualConstraintObserver() = default;
-  virtual void OnSequentialConstraint(const RawVisualConstraint& constraint) = 0;
-  virtual void OnLoopConstraint(const RawVisualConstraint& constraint) = 0;
+  virtual void OnVisualConstraint(const RawVisualConstraint& constraint) = 0;
 };
 
-}  // namespace orbslam3
+}  // namespace ORB_SLAM3
+// End Modify

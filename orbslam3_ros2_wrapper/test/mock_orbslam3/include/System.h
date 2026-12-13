@@ -25,6 +25,10 @@ class System {
 
   void SetVisualConstraintObserver(VisualConstraintObserver* obs) { observer_ = obs; }
 
+  // Start Modify
+  void SetLoopClosingDetectOnly(bool, int = 15) {}
+  // End Modify
+
   void TrackMonocular(const cv::Mat& im, double stamp,
                       const std::vector<IMU::Point>& vImu) {
     EmitFakeConstraint(stamp, vImu.size());

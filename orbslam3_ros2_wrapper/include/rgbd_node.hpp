@@ -9,7 +9,7 @@
 #include "sensor_msgs/msg/image.hpp"
 
 #include "constraint_bridge.hpp"
-#include "system.h"  // mock ORB-SLAM3
+#include "System.h"
 
 namespace orbslam3_ros2_wrapper {
 

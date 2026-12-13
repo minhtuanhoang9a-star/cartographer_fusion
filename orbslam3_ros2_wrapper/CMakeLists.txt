@@ -59,10 +59,36 @@ if(USE_MOCK_ORBSLAM3)
     ${OpenCV_LIBS}
   )
 else()
-  find_package(orbslam3_core REQUIRED)
-  target_link_libraries(orbslam3_target INTERFACE
-    orbslam3_core::orbslam3_core
+  # Start Modify
+  # Real mode: link against the vendored ORB-SLAM3 tree, which is built
+  # separately by orbslam3_core/build.sh (it is excluded from colcon).
+  find_package(Pangolin REQUIRED)
+  find_package(Boost REQUIRED COMPONENTS serialization)
+  set(ORB_SLAM3_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../orbslam3_core")
+  if(NOT EXISTS "${ORB_SLAM3_ROOT}/lib/libORB_SLAM3.so")
+    message(FATAL_ERROR
+      "ORB-SLAM3 library not found at ${ORB_SLAM3_ROOT}/lib/libORB_SLAM3.so. "
+      "Run ${ORB_SLAM3_ROOT}/build.sh first.")
+  endif()
+  target_include_directories(orbslam3_target INTERFACE
+    ${ORB_SLAM3_ROOT}
+    ${ORB_SLAM3_ROOT}/include
+    ${ORB_SLAM3_ROOT}/include/CameraModels
+    ${ORB_SLAM3_ROOT}/Thirdparty/Sophus
+    ${Pangolin_INCLUDE_DIRS}
   )
+  target_link_libraries(orbslam3_target INTERFACE
+    ${ORB_SLAM3_ROOT}/lib/libORB_SLAM3.so
+    ${ORB_SLAM3_ROOT}/Thirdparty/DBoW2/lib/libDBoW2.so
+    ${ORB_SLAM3_ROOT}/Thirdparty/g2o/lib/libg2o.so
+    Eigen3::Eigen
+    ${OpenCV_LIBS}
+    ${Pangolin_LIBRARIES}
+    Boost::serialization
+  )
+  set(ORB_SLAM3_RPATH
+    "${ORB_SLAM3_ROOT}/lib;${ORB_SLAM3_ROOT}/Thirdparty/DBoW2/lib;${ORB_SLAM3_ROOT}/Thirdparty/g2o/lib")
+  # End Modify
 endif()
 
 # Thư viện nội bộ dùng chung cho cả 3 node
@@ -101,6 +127,13 @@ foreach(node_name stereo_node rgbd_node mono_imu_node)
     orbslam3_target
     ${OpenCV_LIBS}
   )
+  # Start Modify
+  if(ORB_SLAM3_RPATH)
+    set_target_properties(${node_name} PROPERTIES
+      BUILD_RPATH "${ORB_SLAM3_RPATH}"
+      INSTALL_RPATH "${ORB_SLAM3_RPATH}")
+  endif()
+  # End Modify
   install(TARGETS ${node_name}
     DESTINATION lib/${PROJECT_NAME}
   )

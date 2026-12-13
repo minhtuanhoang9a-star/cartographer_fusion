@@ -23,6 +23,9 @@
 #include "Optimizer.h"
 #include "Converter.h"
 #include "GeometricTools.h"
+// Start Modify
+#include "VisualConstraintObserver.h"
+// End Modify
 
 #include<mutex>
 #include<chrono>
@@ -60,6 +63,51 @@ void LocalMapping::SetTracker(Tracking *pTracker)
 {
     mpTracker=pTracker;
 }
+
+// Start Modify
+void LocalMapping::SetVisualConstraintObserver(VisualConstraintObserver* pObserver)
+{
+    mpVisualConstraintObserver = pObserver;
+}
+
+void LocalMapping::EmitSequentialConstraint()
+{
+    if(!mpVisualConstraintObserver || !mpCurrentKeyFrame || mpCurrentKeyFrame->isBad())
+        return;
+
+    // For inertial modes wait until the metric scale is available.
+    if(mbInertial && !mpCurrentKeyFrame->GetMap()->isImuInitialized())
+    {
+        mpLastEmittedKF = mpCurrentKeyFrame;
+        return;
+    }
+
+    // Only connect keyframes that belong to the same map and move forward in
+    // time. After a tracking loss the first keyframe of the new map is used as
+    // the new anchor without emitting a cross-map edge.
+    if(!mpLastEmittedKF || mpLastEmittedKF->isBad() ||
+       mpLastEmittedKF->GetMap() != mpCurrentKeyFrame->GetMap() ||
+       mpCurrentKeyFrame->mTimeStamp <= mpLastEmittedKF->mTimeStamp)
+    {
+        mpLastEmittedKF = mpCurrentKeyFrame;
+        return;
+    }
+
+    RawVisualConstraint constraint;
+    constraint.stamp_i = mpLastEmittedKF->mTimeStamp;
+    constraint.stamp_j = mpCurrentKeyFrame->mTimeStamp;
+    constraint.kf_id_i = mpLastEmittedKF->mnId;
+    constraint.kf_id_j = mpCurrentKeyFrame->mnId;
+    constraint.map_id = mpCurrentKeyFrame->GetMap()->GetId();
+    constraint.T_ki_kj = mpLastEmittedKF->GetPose() * mpCurrentKeyFrame->GetPoseInverse();
+    constraint.is_loop = false;
+    constraint.covisible_points = static_cast<std::uint32_t>(mpCurrentKeyFrame->GetWeight(mpLastEmittedKF));
+    constraint.sim3_inliers = 0;
+
+    mpVisualConstraintObserver->OnVisualConstraint(constraint);
+    mpLastEmittedKF = mpCurrentKeyFrame;
+}
+// End Modify
 
 void LocalMapping::Run()
 {
@@ -188,6 +236,9 @@ void LocalMapping::Run()
 
 
                 // Check redundant local Keyframes
+                // Start Modify
+                EmitSequentialConstraint();
+                // End Modify
                 KeyFrameCulling();
 
 #ifdef REGISTER_TIMES
@@ -1119,6 +1170,10 @@ void LocalMapping::ResetIfRequested()
 
             mIdxInit=0;
 
+            // Start Modify
+            mpLastEmittedKF = nullptr;
+            // End Modify
+
             cout << "LM: End reseting Local Mapping..." << endl;
         }
 
@@ -1136,6 +1191,9 @@ void LocalMapping::ResetIfRequested()
 
             mbResetRequested = false;
             mbResetRequestedActiveMap = false;
+            // Start Modify
+            mpLastEmittedKF = nullptr;
+            // End Modify
             cout << "LM: End reseting Local Mapping..." << endl;
         }
     }

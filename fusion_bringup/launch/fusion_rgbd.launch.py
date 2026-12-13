@@ -70,7 +70,9 @@ def generate_launch_description():
             default_value=PathJoinSubstitution(
                 [
                     EnvironmentVariable("HOME"),
-                    "ORB_SLAM3",
+                    "cartographer_fusion",
+                    "src",
+                    "orbslam3_core",
                     "Vocabulary",
                     "ORBvoc.txt",
                 ]
@@ -120,6 +122,21 @@ def generate_launch_description():
             "sync_queue_size",
             default_value="10",
             description="Approximate time synchronizer queue size.",
+        ),
+        DeclareLaunchArgument(
+            "detect_only_loop_closing",
+            default_value="true",
+            description=(
+                "Report loop closures without correcting the internal "
+                "ORB-SLAM3 map (Cartographer owns the fused graph)."
+            ),
+        ),
+        DeclareLaunchArgument(
+            "cooldown_keyframes",
+            default_value="15",
+            description=(
+                "Minimum keyframe gap between two LOOP_CLOSURE messages."
+            ),
         ),
         DeclareLaunchArgument(
             "scan_topic",
@@ -187,6 +204,13 @@ def generate_launch_description():
                 ),
                 "sync_queue_size": ParameterValue(
                     LaunchConfiguration("sync_queue_size"), value_type=int
+                ),
+                "detect_only_loop_closing": ParameterValue(
+                    LaunchConfiguration("detect_only_loop_closing"),
+                    value_type=bool,
+                ),
+                "cooldown_keyframes": ParameterValue(
+                    LaunchConfiguration("cooldown_keyframes"), value_type=int
                 ),
             }
         ],

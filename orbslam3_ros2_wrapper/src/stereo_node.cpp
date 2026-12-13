@@ -21,6 +21,14 @@ StereoNode::StereoNode() : Node("orbslam3_stereo_node") {
       declare_parameter<std::string>("right_topic", "/camera/right/image_raw");
   const bool enable_viewer = declare_parameter<bool>("enable_viewer", false);
   const int sync_queue_size = declare_parameter<int>("sync_queue_size", 10);
+  // Start Modify
+  // Cartographer owns the fused graph, so ORB-SLAM3 must only report loop
+  // closures (detect-only) instead of bending its own map.
+  const bool detect_only_loop_closing =
+      declare_parameter<bool>("detect_only_loop_closing", true);
+  const int cooldown_keyframes =
+      declare_parameter<int>("cooldown_keyframes", 15);
+  // End Modify
 
   if (vocab_path.empty() || settings_path.empty()) {
     RCLCPP_FATAL(get_logger(), "Missing required parameters: vocab_path or settings_path");
@@ -35,6 +43,9 @@ StereoNode::StereoNode() : Node("orbslam3_stereo_node") {
       vocab_path, settings_path, ORB_SLAM3::System::STEREO, enable_viewer);
   bridge_ = std::make_shared<ConstraintBridge>(this, constraint_topic, optical_frame);
   slam_->SetVisualConstraintObserver(bridge_.get());
+  // Start Modify
+  slam_->SetLoopClosingDetectOnly(detect_only_loop_closing, cooldown_keyframes);
+  // End Modify
 
   // Best-effort để khớp với phần lớn camera driver (RealSense, USB cam...).
   sub_left_.subscribe(this, left_topic, rmw_qos_profile_sensor_data);

@@ -99,3 +99,56 @@ ros2 bag info /tmp/vc
   - Không publish lại chuỗi timestamp đã xử lý trong cùng một tiến trình.
 - Detect-only chỉ báo `LOOP_CLOSURE` sau khi Sim3 được chấp nhận; pha áp loop
   thuộc Phase 5A/5B phía Cartographer.
+
+## 7. Bag M2DGR-style (Livox + RealSense RGB-D)
+
+Các bag `Corridor01` / `Dark03` (robot GAEA) khác TUM-VI ở 4 điểm: là **ROS 1**,
+LiDAR là **Livox `CustomMsg`**, ảnh chỉ có bản **`compressed`**, và **không có
+`/tf`**. Pipeline cần tiền xử lý một lần:
+
+```bash
+# ROS 1 .bag hoặc ROS 2 bag dir -> bag ROS 2 sạch (chỉ /scan + ảnh nén)
+python3 src/fusion_bringup/scripts/prepare_livox_bag.py \
+    --src ~/Downloads/Corridor01.bag \
+    --dst ~/Datasets/M3DGR/Corridor01_prepared \
+    --zmin -0.4 --zmax 1.5 --rmax 12
+```
+
+Script đăng ký `livox_ros_driver2/msg/CustomMsg` với `rosbags` (đọc được cả
+ROS 1 packed và ROS 2 CDR), chiếu point cloud sang `/scan` 720 tia, và copy
+nguyên vẹn ảnh màu + depth nén. Chạy `--dry-run` trước để xem thống kê.
+
+Chạy toàn bộ pipeline bằng một lệnh (tự convert bag nếu chưa có):
+
+```bash
+src/fusion_bringup/scripts/replay_corridor01.sh sequential ~/Downloads/Corridor01.bag
+# tương đương thủ công:
+unset LD_LIBRARY_PATH
+ros2 launch fusion_bringup fusion_livox_rgbd.launch.py \
+    bag_path:=$HOME/Datasets/M3DGR/Corridor01_prepared mode:=sequential
+```
+
+Launch tự tạo static TF `base_link -> camera_optical_frame` (chỉ rotation
+optical, translation = 0), giải nén 2 topic ảnh bằng `image_transport
+republish`, chờ 15 s cho `ORBvoc.txt` rồi mới play bag, và tự tắt khi bag hết.
+
+Kết quả kiểm chứng trên `Corridor01` (replay **toàn bộ** 404 s, 640×480):
+
+- `/scan` 10 Hz (4039 scan), 720 tia, ~715 tia hợp lệ, range trung vị 1.5–1.8 m.
+- ORB-SLAM3 RGB-D phát **791** `SEQUENTIAL` constraint, timestamp `stamp_j` tăng
+  đơn điệu, `frame_id=camera_optical_frame`, `covisible_points` trung vị 226.
+- `optimization_problem_2d` log `applied=776 pending=0 dropped=0` → constraint
+  thực sự vào Ceres (chỉ 2 cạnh bị cổng planar/translation loại).
+- `/map` cập nhật 1 Hz; bản đồ lớn dần tới ~381×526 ô (5 cm/ô, ~48 m² free).
+- Bag hết → launch tự `Shutdown()`, return code 0; không node lõi nào crash.
+- Đã biết: `image_transport republish` của Humble **segfault lúc teardown**
+  (`signal_handler` → `[ros2run]: Segmentation fault`), kể cả khi chạy tay
+  không có dữ liệu. Đây là lỗi của node stock, xảy ra *sau* khi đã xử lý xong
+  toàn bộ ảnh; `ros2 launch` vẫn trả 0 và kết quả fusion không bị ảnh hưởng.
+- Tracking đứt 11 lần nên ORB-SLAM3 tạo `map_id` 0..10; nhánh map-merge bị
+  chặn bởi `detect_only_loop_closing` (chỉ in `*Merge detected`, không sửa
+  map nội bộ). Đây là hạn chế của cảnh hành lang ít texture, không phải lỗi
+  tích hợp.
+
+`Dark03` chạy được nhưng ảnh rất tối (mean 6/255) nên constraint thưa; dùng
+`Corridor01` để đánh giá chất lượng fusion.

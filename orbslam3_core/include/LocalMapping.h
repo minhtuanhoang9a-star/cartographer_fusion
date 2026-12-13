@@ -37,6 +37,9 @@ class System;
 class Tracking;
 class LoopClosing;
 class Atlas;
+// Start Modify
+class VisualConstraintObserver;
+// End Modify
 
 class LocalMapping
 {
@@ -47,6 +50,10 @@ public:
     void SetLoopCloser(LoopClosing* pLoopCloser);
 
     void SetTracker(Tracking* pTracker);
+
+    // Start Modify
+    void SetVisualConstraintObserver(VisualConstraintObserver* pObserver);
+    // End Modify
 
     // Main function
     void Run();
@@ -139,6 +146,12 @@ protected:
     void SearchInNeighbors();
     void KeyFrameCulling();
 
+    // Start Modify
+    // Emits a SEQUENTIAL visual constraint from the last emitted keyframe to
+    // the current one. Must run after Local BA and before KeyFrameCulling().
+    void EmitSequentialConstraint();
+    // End Modify
+
     System *mpSystem;
 
     bool mbMonocular;
@@ -164,6 +177,11 @@ protected:
     std::list<KeyFrame*> mlNewKeyFrames;
 
     KeyFrame* mpCurrentKeyFrame;
+
+    // Start Modify
+    VisualConstraintObserver* mpVisualConstraintObserver = nullptr;
+    KeyFrame* mpLastEmittedKF = nullptr;
+    // End Modify
 
     std::list<MapPoint*> mlpRecentAddedMapPoints;
 
