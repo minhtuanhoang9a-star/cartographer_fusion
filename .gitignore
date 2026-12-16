@@ -4,6 +4,7 @@
 /build/
 /install/
 /log/
+orbslam3_core/build 
 
 # CMake generated files
 CMakeFiles/

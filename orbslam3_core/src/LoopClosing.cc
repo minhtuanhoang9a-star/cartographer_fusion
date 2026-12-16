@@ -24,6 +24,9 @@
 #include "Optimizer.h"
 #include "ORBmatcher.h"
 #include "G2oTypes.h"
+// Start Modify
+#include "VisualConstraintObserver.h"
+// End Modify
 
 #include<mutex>
 #include<thread>
@@ -85,6 +88,57 @@ void LoopClosing::SetLocalMapper(LocalMapping *pLocalMapper)
 {
     mpLocalMapper=pLocalMapper;
 }
+
+// Start Modify
+void LoopClosing::SetVisualConstraintObserver(VisualConstraintObserver* pObserver)
+{
+    mpVisualConstraintObserver = pObserver;
+}
+
+void LoopClosing::SetDetectOnly(bool bEnable, int cooldownKeyFrames)
+{
+    mbDetectOnly = bEnable;
+    if(cooldownKeyFrames > 0)
+        mLoopCooldownKFs = cooldownKeyFrames;
+}
+
+void LoopClosing::EmitLoopConstraint()
+{
+    if(!mpVisualConstraintObserver || !mpCurrentKF || !mpLoopMatchedKF)
+        return;
+
+    // Avoid flooding the consumer while the robot keeps moving through an
+    // already visited area.
+    if(mLastEmittedLoopKFid > 0 &&
+       mpCurrentKF->mnId < mLastEmittedLoopKFid + static_cast<long unsigned int>(mLoopCooldownKFs))
+        return;
+
+    // mg2oLoopSlw is the corrected Sim3 T_{Kj, W}. Convert it to SE(3) (the
+    // translation is stored in scaled units, so divide by the Sim3 scale).
+    const double scale = mg2oLoopSlw.scale();
+    if(scale <= 0.)
+        return;
+    const Eigen::Matrix3d R = mg2oLoopSlw.rotation().toRotationMatrix();
+    const Eigen::Vector3d t = mg2oLoopSlw.translation() / scale;
+    const Sophus::SE3d T_kj_w_corr(R, t);
+    const Sophus::SE3d T_ki_w = mpLoopMatchedKF->GetPose().cast<double>();
+    const Sophus::SE3d T_ki_kj = T_ki_w * T_kj_w_corr.inverse();
+
+    RawVisualConstraint constraint;
+    constraint.stamp_i = mpLoopMatchedKF->mTimeStamp;
+    constraint.stamp_j = mpCurrentKF->mTimeStamp;
+    constraint.kf_id_i = mpLoopMatchedKF->mnId;
+    constraint.kf_id_j = mpCurrentKF->mnId;
+    constraint.map_id = mpCurrentKF->GetMap()->GetId();
+    constraint.T_ki_kj = T_ki_kj.cast<float>();
+    constraint.is_loop = true;
+    constraint.covisible_points = static_cast<std::uint32_t>(mpCurrentKF->GetWeight(mpLoopMatchedKF));
+    constraint.sim3_inliers = static_cast<std::uint32_t>(mvpLoopMatchedMPs.size());
+
+    mpVisualConstraintObserver->OnVisualConstraint(constraint);
+    mLastEmittedLoopKFid = mpCurrentKF->mnId;
+}
+// End Modify
 
 
 void LoopClosing::Run()
@@ -177,10 +231,16 @@ void LoopClosing::Run()
                         nMerges += 1;
 #endif
                         // TODO UNCOMMENT
-                        if (mpTracker->mSensor==System::IMU_MONOCULAR ||mpTracker->mSensor==System::IMU_STEREO || mpTracker->mSensor==System::IMU_RGBD)
+                        // Start Modify
+                        if (mbDetectOnly)
+                        {
+                            Verbose::PrintMess("Detect-only: map merge skipped", Verbose::VERBOSITY_NORMAL);
+                        }
+                        else if (mpTracker->mSensor==System::IMU_MONOCULAR ||mpTracker->mSensor==System::IMU_STEREO || mpTracker->mSensor==System::IMU_RGBD)
                             MergeLocal2();
                         else
                             MergeLocal();
+                        // End Modify
 
 #ifdef REGISTER_TIMES
                         std::chrono::steady_clock::time_point time_EndMerge = std::chrono::steady_clock::now();
@@ -271,15 +331,26 @@ void LoopClosing::Run()
                         nLoop += 1;
 
 #endif
-                        CorrectLoop();
+                        // Start Modify
+                        if (mbDetectOnly)
+                        {
+                            EmitLoopConstraint();
+                            mpCurrentKF->SetErase();
+                            mpCurrentKF->mbCurrentPlaceRecognition = false;
+                        }
+                        else
+                        {
+                            CorrectLoop();
 #ifdef REGISTER_TIMES
-                        std::chrono::steady_clock::time_point time_EndLoop = std::chrono::steady_clock::now();
+                            std::chrono::steady_clock::time_point time_EndLoop = std::chrono::steady_clock::now();
 
-                        double timeLoopTotal = std::chrono::duration_cast<std::chrono::duration<double,std::milli> >(time_EndLoop - time_StartLoop).count();
-                        vdLoopTotal_ms.push_back(timeLoopTotal);
+                            double timeLoopTotal = std::chrono::duration_cast<std::chrono::duration<double,std::milli> >(time_EndLoop - time_StartLoop).count();
+                            vdLoopTotal_ms.push_back(timeLoopTotal);
 #endif
 
-                        mnNumCorrection += 1;
+                            mnNumCorrection += 1;
+                        }
+                        // End Modify
                     }
 
                     // Reset all variables

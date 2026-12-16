@@ -79,6 +79,9 @@ class Tracking;
 class LocalMapping;
 class LoopClosing;
 class Settings;
+// Start Modify
+class VisualConstraintObserver;
+// End Modify
 
 class System
 {
@@ -103,6 +106,15 @@ public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
     // Initialize the SLAM system. It launches the Local Mapping, Loop Closing and Viewer threads.
     System(const string &strVocFile, const string &strSettingsFile, const eSensor sensor, const bool bUseViewer = true, const int initFr = 0, const string &strSequence = std::string());
+
+    // Start Modify
+    // Registers an observer that receives every visual constraint produced by
+    // the LocalMapping (sequential) and LoopClosing (loop) threads.
+    void SetVisualConstraintObserver(VisualConstraintObserver* pObserver);
+    // When enabled, LoopClosing only reports loop closures and never modifies
+    // the internal ORB-SLAM3 map (no CorrectLoop / MergeLocal).
+    void SetLoopClosingDetectOnly(bool bEnable, int cooldownKeyFrames = 15);
+    // End Modify
 
     // Proccess the given stereo frame. Images must be synchronized and rectified.
     // Input images: RGB (CV_8UC3) or grayscale (CV_8U). RGB is converted to grayscale.

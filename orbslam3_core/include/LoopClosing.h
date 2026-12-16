@@ -40,6 +40,9 @@ class Tracking;
 class LocalMapping;
 class KeyFrameDatabase;
 class Map;
+// Start Modify
+class VisualConstraintObserver;
+// End Modify
 
 
 class LoopClosing
@@ -57,6 +60,12 @@ public:
     void SetTracker(Tracking* pTracker);
 
     void SetLocalMapper(LocalMapping* pLocalMapper);
+
+    // Start Modify
+    void SetVisualConstraintObserver(VisualConstraintObserver* pObserver);
+    // Detect-only mode reports loop closures without touching the internal map.
+    void SetDetectOnly(bool bEnable, int cooldownKeyFrames = 15);
+    // End Modify
 
     // Main function
     void Run();
@@ -143,6 +152,12 @@ protected:
     void MergeLocal2();
 
     void CheckObservations(set<KeyFrame*> &spKFsMap1, set<KeyFrame*> &spKFsMap2);
+
+    // Start Modify
+    // Extracts T_{Ki, Kj} from the accepted Sim3 and forwards it to the
+    // observer. Used instead of CorrectLoop() in detect-only mode.
+    void EmitLoopConstraint();
+    // End Modify
 
     void ResetIfRequested();
     bool mbResetRequested;
@@ -239,6 +254,13 @@ protected:
 
     // To (de)activate LC
     bool mbActiveLC = true;
+
+    // Start Modify
+    VisualConstraintObserver* mpVisualConstraintObserver = nullptr;
+    bool mbDetectOnly = false;
+    int mLoopCooldownKFs = 15;
+    long unsigned int mLastEmittedLoopKFid = 0;
+    // End Modify
 
 #ifdef REGISTER_LOOP
     string mstrFolderLoop;
