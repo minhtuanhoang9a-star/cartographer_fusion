@@ -18,11 +18,12 @@ from launch.actions import (
     DeclareLaunchArgument,
     ExecuteProcess,
     IncludeLaunchDescription,
+    OpaqueFunction,
     TimerAction,
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import SetParameter
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -35,6 +36,36 @@ def _include(launch_file, launch_arguments):
         ),
         launch_arguments=launch_arguments.items(),
     )
+
+
+def _launch_gt_path_publisher(context, *args, **kwargs):
+    gt_tum = LaunchConfiguration("gt_tum").perform(context).strip()
+    if not gt_tum:
+        return []
+    gt_ref_tum = LaunchConfiguration("gt_ref_tum").perform(context).strip()
+    if not gt_ref_tum:
+        raise RuntimeError(
+            "gt_ref_tum must be set when gt_tum is set. It is the reference "
+            "SLAM TUM trajectory used to align gt_map to Cartographer's map."
+        )
+    return [
+        Node(
+            package="fusion_bringup",
+            executable="publish_gt_path.py",
+            name="gt_path_publisher",
+            output="screen",
+            arguments=[
+                "--gt-tum",
+                gt_tum,
+                "--ref-tum",
+                gt_ref_tum,
+                "--path-topic",
+                LaunchConfiguration("gt_path_topic").perform(context),
+                "--frame-id",
+                "map",
+            ],
+        )
+    ]
 
 
 def generate_launch_description():
@@ -109,6 +140,27 @@ def generate_launch_description():
             default_value="0.05",
             description="OccupancyGrid resolution in metres.",
         ),
+        DeclareLaunchArgument(
+            "gt_tum",
+            default_value="",
+            description=(
+                "Optional ground-truth TUM file to publish as /gt_path in the "
+                "map frame, synchronized to bag /clock. Empty disables it."
+            ),
+        ),
+        DeclareLaunchArgument(
+            "gt_ref_tum",
+            default_value="",
+            description=(
+                "Reference SLAM TUM file in the Cartographer map frame, used "
+                "to align gt_tum. Required when gt_tum is set."
+            ),
+        ),
+        DeclareLaunchArgument(
+            "gt_path_topic",
+            default_value="/gt_path",
+            description="Topic used for the aligned ground-truth Path.",
+        ),
     ]
 
     robot_description = _include(
@@ -155,6 +207,7 @@ def generate_launch_description():
             SetParameter(name="use_sim_time", value=use_sim_time),
             robot_description,
             cartographer,
+            OpaqueFunction(function=_launch_gt_path_publisher),
             TimerAction(
                 period=LaunchConfiguration("bag_start_delay"),
                 actions=[bag_play],
